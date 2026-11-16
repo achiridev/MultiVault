@@ -16,7 +16,7 @@ public interface TenantMapper {
     @Mapping(target = "suspendedReason", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
-    @Mapping(target = "currentPlanId", source = "planId")
+    @Mapping(target = "currentPlanId", ignore = true)
     Tenant toEntity(CreateTenantRequest request);
 
     CreateTenantResponse.TenantDto toDto(Tenant tenant);

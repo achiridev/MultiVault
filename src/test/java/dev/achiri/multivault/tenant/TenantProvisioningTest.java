@@ -9,6 +9,7 @@ import dev.achiri.multivault.infrastructure.async.ProvisioningWorker;
 import dev.achiri.multivault.infrastructure.async.ProvisioningProperties;
 import dev.achiri.multivault.infrastructure.persistence.tenant.TenantSchemaProvisioner;
 import dev.achiri.multivault.plan.model.Plan;
+import dev.achiri.multivault.plan.model.PlanCode;
 import dev.achiri.multivault.plan.repository.PlanRepository;
 import dev.achiri.multivault.support.BaseIntegrationTest;
 import dev.achiri.multivault.tenant.dto.CreateTenantRequest;
@@ -108,7 +109,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         Plan plan = activePlan();
 
         CreateTenantResponse response = tenantService.create(
-                request("Acme Pending", plan.getId(), "sub_1", "admin@acme.com", identityProvider()));
+                request("Acme Pending", plan.getCode(), "sub_1", "admin@acme.com", identityProvider()));
         track(response);
 
         assertThat(response.tenant().status()).isEqualTo(TenantStatus.PENDING_PROVISIONING);
@@ -122,7 +123,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void workerProvisionsTheSchemaAndActivatesTheTenant() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Provisioned", plan.getId(), "sub_1", "admin@acme.com", identityProvider()));
+                request("Acme Provisioned", plan.getCode(), "sub_1", "admin@acme.com", identityProvider()));
         track(response);
 
         awaitProvisioning();
@@ -155,7 +156,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void redeliveredJobDoesNotDuplicateTheAuditEntry() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Redelivered", plan.getId(), "sub_20", "admin20@acme.com", identityProvider()));
+                request("Acme Redelivered", plan.getCode(), "sub_20", "admin20@acme.com", identityProvider()));
         track(response);
 
         awaitProvisioning();
@@ -169,7 +170,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void appliesDocumentOwnerPermissionTriggerOnInsert() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Trigger", plan.getId(), "sub_9", "admin9@acme.com", identityProvider()));
+                request("Acme Trigger", plan.getCode(), "sub_9", "admin9@acme.com", identityProvider()));
         track(response);
         awaitProvisioning();
 
@@ -194,7 +195,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void provisionIsIdempotent() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Idempotent", plan.getId(), "sub_10", "admin10@acme.com", identityProvider()));
+                request("Acme Idempotent", plan.getCode(), "sub_10", "admin10@acme.com", identityProvider()));
         track(response);
         awaitProvisioning();
 
@@ -232,21 +233,21 @@ class TenantProvisioningTest extends BaseIntegrationTest {
                         .content("""
                                 {
                                   "name": "Acme No Identity Provider",
-                                  "planId": "%s",
+                                  "planCode": "%s",
                                   "admin": {
                                     "subject": "sub_2",
                                     "email": "admin2@acme.com"
                                   }
                                 }
-                                """.formatted(plan.getId())))
+                                """.formatted(plan.getCode())))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void rejectsDuplicateSchemaName() {
         Plan plan = activePlan();
-        CreateTenantRequest first = request("Acme Duplicate", plan.getId(), "sub_3", "admin3@acme.com", identityProvider());
-        CreateTenantRequest second = request("Acme Duplicate", plan.getId(), "sub_4", "admin4@acme.com", identityProvider());
+        CreateTenantRequest first = request("Acme Duplicate", plan.getCode(), "sub_3", "admin3@acme.com", identityProvider());
+        CreateTenantRequest second = request("Acme Duplicate", plan.getCode(), "sub_4", "admin4@acme.com", identityProvider());
         track(tenantService.create(first));
 
         assertThatThrownBy(() -> tenantService.create(second))
@@ -258,17 +259,27 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         Plan plan = activePlan();
 
         assertThatThrownBy(() -> tenantService.create(
-                request("!!!", plan.getId(), "sub_5", "admin5@acme.com", identityProvider())))
+                request("!!!", plan.getCode(), "sub_5", "admin5@acme.com", identityProvider())))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void rejectsNonexistentPlan() {
-        Plan plan = activePlan();
-
-        assertThatThrownBy(() -> tenantService.create(
-                request("Acme No Plan", UUID.randomUUID(), "sub_6", "admin6@acme.com", identityProvider())))
-                .isInstanceOf(RecursoNoEncontradoException.class);
+    void rejectsUnknownPlanCode() throws Exception {
+        mockMvc.perform(post("/api/v1/tenants")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Acme No Plan",
+                                  "planCode": "UNKNOWN",
+                                  "admin": { "subject": "sub_6", "email": "admin6@acme.com" },
+                                  "identityProvider": {
+                                    "issuer": "https://idp.acme.com",
+                                    "jwksUri": "https://idp.acme.com/v2/.well-known/jwks.json",
+                                    "audience": "https://api.acme.com"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -278,7 +289,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         planRepository.save(plan);
         try {
             assertThatThrownBy(() -> tenantService.create(
-                    request("Acme Inactive Plan", plan.getId(), "sub_7", "admin7@acme.com", identityProvider())))
+                    request("Acme Inactive Plan", plan.getCode(), "sub_7", "admin7@acme.com", identityProvider())))
                     .isInstanceOf(RecursoNoEncontradoException.class);
         } finally {
             plan.setIsActive(true);
@@ -292,7 +303,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         doThrow(new RuntimeException("boom")).when(tenantSchemaProvisioner).provision(anyString());
 
         CreateTenantResponse response = tenantService.create(
-                request("Acme Broken Schema", plan.getId(), "sub_8", "admin8@acme.com", identityProvider()));
+                request("Acme Broken Schema", plan.getCode(), "sub_8", "admin8@acme.com", identityProvider()));
         track(response);
 
         awaitStatus(TenantStatus.SUSPENDED);
@@ -308,7 +319,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         doThrow(new RuntimeException("boom")).when(tenantSchemaProvisioner).provision(anyString());
 
         CreateTenantResponse response = tenantService.create(
-                request("Acme DeadLetter", plan.getId(), "sub_21", "admin21@acme.com", identityProvider()));
+                request("Acme DeadLetter", plan.getCode(), "sub_21", "admin21@acme.com", identityProvider()));
         track(response);
 
         awaitStatus(TenantStatus.SUSPENDED);
@@ -332,7 +343,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
                         .content("""
                                 {
                                   "name": "",
-                                  "planId": "00000000-0000-0000-0000-000000000000",
+                                  "planCode": null,
                                   "admin": {
                                     "subject": "",
                                     "email": "not-an-email"
@@ -351,7 +362,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
                         .content("""
                                 {
                                   "name": "Acme Accepted",
-                                  "planId": "%s",
+                                  "planCode": "%s",
                                   "admin": {
                                     "subject": "sub_accepted",
                                     "email": "accepted@acme.com"
@@ -363,7 +374,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
                                     "allowedAlgorithms": ["RS256"]
                                   }
                                 }
-                                """.formatted(plan.getId())))
+                                """.formatted(plan.getCode())))
                 .andExpect(status().isAccepted())
                 .andReturn();
         tenantId = UUID.fromString(tenantIdOf(result.getResponse().getContentAsString()));
@@ -374,7 +385,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void updatesTenantIdentityProvider() throws Exception {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Update IdP", plan.getId(), "sub_11", "admin11@acme.com", identityProvider()));
+                request("Acme Update IdP", plan.getCode(), "sub_11", "admin11@acme.com", identityProvider()));
         track(response);
         awaitProvisioning();
 
@@ -402,7 +413,7 @@ class TenantProvisioningTest extends BaseIntegrationTest {
     void rejectsInvalidIdentityProviderBody() throws Exception {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Invalid IdP", plan.getId(), "sub_12", "admin12@acme.com", identityProvider()));
+                request("Acme Invalid IdP", plan.getCode(), "sub_12", "admin12@acme.com", identityProvider()));
         track(response);
         awaitProvisioning();
 
@@ -464,9 +475,9 @@ class TenantProvisioningTest extends BaseIntegrationTest {
         return planRepository.findAll().stream().filter(Plan::getIsActive).findFirst().orElseThrow();
     }
 
-    private CreateTenantRequest request(String name, UUID planId, String subject, String email,
+    private CreateTenantRequest request(String name, PlanCode planCode, String subject, String email,
                                         CreateTenantRequest.TenantIdentityProviderDto identityProvider) {
-        return new CreateTenantRequest(name, planId,
+        return new CreateTenantRequest(name, planCode,
                 new CreateTenantRequest.TenantAdminDto(subject, email, "Admin"), identityProvider);
     }
 

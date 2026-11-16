@@ -62,6 +62,7 @@ public class TenantProvisioningService {
 
         Subscription subscription = subscriptionMapper.toEntity(request);
         subscription.setTenantId(tenant.getId());
+        subscription.setPlanId(plan.getId());
         subscriptionRepository.save(subscription);
 
         TenantUsage usage = new TenantUsage();

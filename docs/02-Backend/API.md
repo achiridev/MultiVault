@@ -12,7 +12,7 @@ Implementado: `POST /api/v1/tenants` (creación de organización), `PUT /api/v1/
 
 Crea el tenant y registra sus datos: `tenant` (`PENDING_PROVISIONING`), `subscription` (ACTIVE), `tenant_usage`, `tenant_member` (admin), `tenant_identity_provider` (obligatorio) y la API key inicial del admin (raw mostrada una sola vez). El schema PostgreSQL migrado vía Flyway (`db/tenant`) y el paso a `ACTIVE` los hace un worker asíncrono (ADR-0016), no el request. `schema_name` se deriva de `name` (`mv_` + slug).
 
-Requiere `planId` existente y activo (`404` si no). `202 Accepted` en éxito; `409` si `schema_name` duplicado; `400` si `name` no genera slug válido; `429` si se excede el rate limit por IP o el corte global; `400`/`422`/`409` según el `Idempotency-Key` (ver abajo). Si el aprovisionamiento del schema agota sus reintentos, el tenant queda `SUSPENDED` y el job va a un stream de dead letter.
+Requiere `planCode` existente y activo (`FREE|PRO|BUSINESS|ENTERPRISE`; `404` si no). `202 Accepted` en éxito; `409` si `schema_name` duplicado; `400` si `name` no genera slug válido; `429` si se excede el rate limit por IP o el corte global; `400`/`422`/`409` según el `Idempotency-Key` (ver abajo). Si el aprovisionamiento del schema agota sus reintentos, el tenant queda `SUSPENDED` y el job va a un stream de dead letter.
 
 Como el tenant existe pero su schema todavía no, cualquier llamada autenticada a un tenant en `PENDING_PROVISIONING` responde **`409` con `Retry-After: 2`**. Ese `409` es la señal de polling: el cliente reintenta su llamada hasta que el worker termine.
 
@@ -24,7 +24,7 @@ Request:
 ```json
 {
   "name": "Acme Inc",
-  "planId": "a6d05cd9-9043-4a58-9015-7cf30831b0d8",
+  "planCode": "PRO",
   "admin": { "subject": "sub_123", "email": "admin@acme.com", "displayName": "Jane Doe" },
   "identityProvider": {
     "issuer": "https://idp.acme.com",
@@ -104,6 +104,25 @@ choca con ella.
 `multivault.idempotency.enabled=false` desactiva el filtro por completo: el header se ignora,
 no se valida y cada request se procesa como si fuera nueva. El arranque registra un `WARN`
 cuando está apagado y un `INFO` cuando está activo.
+
+### GET `/api/v1/plans` — Listar planes disponibles (implementado)
+
+Endpoint público (sin autenticación). Devuelve los planes activos con sus características.
+
+Response `200 OK`:
+```json
+[
+  {
+    "id": "...",
+    "code": "FREE",
+    "name": "Free",
+    "priceCents": 0,
+    "maxStorageBytes": 1073741824,
+    "maxUsers": 3,
+    "maxRequestsPerMinute": 60
+  }
+]
+```
 
 ## Autenticación
 
@@ -302,6 +321,11 @@ Existen controladores REST (`TenantController` en `/api/v1/tenants`) sobre Servl
 | GET | `/api/v1/tenants` | Listar tenants |
 | PATCH | `/api/v1/tenants/{id}` | Actualizar tenant |
 | DELETE | `/api/v1/tenants/{id}` | Eliminar tenant |
+
+#### Planes
+| Método | Path | Descripción |
+|---|---|---|
+| GET | `/api/v1/plans` | ✅ Listar planes activos disponibles y sus características |
 
 #### Autenticación / API keys
 | Método | Path | Descripción |

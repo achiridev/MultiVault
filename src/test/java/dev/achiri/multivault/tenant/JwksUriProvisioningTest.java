@@ -3,6 +3,7 @@ package dev.achiri.multivault.tenant;
 import dev.achiri.multivault.common.exception.JwksUriInvalidaException;
 import dev.achiri.multivault.infrastructure.security.jwt.jwks.JwksProvider;
 import dev.achiri.multivault.plan.model.Plan;
+import dev.achiri.multivault.plan.model.PlanCode;
 import dev.achiri.multivault.plan.repository.PlanRepository;
 import dev.achiri.multivault.support.BaseIntegrationTest;
 import dev.achiri.multivault.tenant.dto.CreateTenantRequest;
@@ -124,7 +125,7 @@ class JwksUriProvisioningTest extends BaseIntegrationTest {
         String body = """
                 {
                   "name": "Acme Rejected Metadata",
-                  "planId": "%s",
+                  "planCode": "%s",
                   "admin": { "subject": "sub_a", "email": "admin.rejected@acme.com" },
                   "identityProvider": {
                     "issuer": "https://idp.acme.com",
@@ -132,7 +133,7 @@ class JwksUriProvisioningTest extends BaseIntegrationTest {
                     "audience": "https://api.acme.com"
                   }
                 }
-                """.formatted(activePlan().getId());
+                """.formatted(activePlan().getCode());
 
         mockMvc.perform(post("/api/v1/tenants")
                         .with(csrf())
@@ -150,7 +151,7 @@ class JwksUriProvisioningTest extends BaseIntegrationTest {
     }
 
     private CreateTenantRequest request(String name, String jwksUri) {
-        return new CreateTenantRequest(name, activePlan().getId(),
+        return new CreateTenantRequest(name, activePlan().getCode(),
                 new CreateTenantRequest.TenantAdminDto("sub_" + name.hashCode(), "admin@" + name.hashCode() + ".acme.com", "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(
                         "https://idp.acme.com",

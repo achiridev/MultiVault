@@ -7,6 +7,7 @@ import dev.achiri.multivault.audit.repository.AuditLogRepository;
 import dev.achiri.multivault.common.exception.EstadoTransicionInvalidoException;
 import dev.achiri.multivault.common.exception.RecursoNoEncontradoException;
 import dev.achiri.multivault.plan.model.Plan;
+import dev.achiri.multivault.plan.model.PlanCode;
 import dev.achiri.multivault.plan.repository.PlanRepository;
 import dev.achiri.multivault.subscription.model.Subscription;
 import dev.achiri.multivault.subscription.model.SubscriptionStatus;
@@ -81,7 +82,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void cancelsActiveTenant() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Cancel", plan.getId(), "sub_cancel_1", "admin@acme-cancel.com"));
+                request("Acme Cancel", plan.getCode(), "sub_cancel_1", "admin@acme-cancel.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -121,7 +122,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void suspendsActiveTenant() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Suspend", plan.getId(), "sub_suspend_1", "admin@acme-suspend.com"));
+                request("Acme Suspend", plan.getCode(), "sub_suspend_1", "admin@acme-suspend.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -157,7 +158,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void reinstatesSuspendedTenant() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Reinstate", plan.getId(), "sub_reinstate_1", "admin@acme-reinstate.com"));
+                request("Acme Reinstate", plan.getCode(), "sub_reinstate_1", "admin@acme-reinstate.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -188,7 +189,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void rejectsTransitionFromCancelledToActive() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Cancelled", plan.getId(), "sub_cancelled_1", "admin@acme-cancelled.com"));
+                request("Acme Cancelled", plan.getCode(), "sub_cancelled_1", "admin@acme-cancelled.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -205,7 +206,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void rejectsTransitionFromCancelledToSuspended() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Cancelled2", plan.getId(), "sub_cancelled_2", "admin@acme-cancelled2.com"));
+                request("Acme Cancelled2", plan.getCode(), "sub_cancelled_2", "admin@acme-cancelled2.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -222,7 +223,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void rejectsTransitionFromActiveToActive() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Same", plan.getId(), "sub_same_1", "admin@acme-same.com"));
+                request("Acme Same", plan.getCode(), "sub_same_1", "admin@acme-same.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -238,7 +239,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void rejectsTransitionFromSuspendedToSuspended() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme Suspended", plan.getId(), "sub_suspended_1", "admin@acme-suspended.com"));
+                request("Acme Suspended", plan.getCode(), "sub_suspended_1", "admin@acme-suspended.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -257,7 +258,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
     void cancelsSuspendedTenant() {
         Plan plan = activePlan();
         CreateTenantResponse response = tenantService.create(
-                request("Acme SuspendThenCancel", plan.getId(), "sub_stc_1", "admin@acme-stc.com"));
+                request("Acme SuspendThenCancel", plan.getCode(), "sub_stc_1", "admin@acme-stc.com"));
         tenantId = response.tenant().id();
         schemaName = response.tenant().schemaName();
         awaitActiveTenant(tenantId);
@@ -280,7 +281,7 @@ class TenantLifecycleTest extends BaseIntegrationTest {
         Plan plan = activePlan();
         CreateTenantRequest createRequest = new CreateTenantRequest(
                 "Acme Pending Active",
-                plan.getId(),
+                plan.getCode(),
                 new CreateTenantRequest.TenantAdminDto("sub_pending_1", "admin@acme-pending.com", "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(
                         "https://idp.acme.com", "https://idp.acme.com/.well-known/jwks.json",
@@ -310,8 +311,8 @@ class TenantLifecycleTest extends BaseIntegrationTest {
         return planRepository.findAll().stream().filter(Plan::getIsActive).findFirst().orElseThrow();
     }
 
-    private CreateTenantRequest request(String name, UUID planId, String subject, String email) {
-        return new CreateTenantRequest(name, planId,
+    private CreateTenantRequest request(String name, PlanCode planCode, String subject, String email) {
+        return new CreateTenantRequest(name, planCode,
                 new CreateTenantRequest.TenantAdminDto(subject, email, "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(
                         "https://idp.acme.com", "https://idp.acme.com/.well-known/jwks.json",

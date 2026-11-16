@@ -295,7 +295,7 @@ curl -X POST http://localhost:8080/api/v1/tenants \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Acme Inc",
-    "planId": "<plan-uuid>",
+    "planCode": "FREE",
     "admin": {
       "subject": "user_123",
       "email": "admin@acme.com",

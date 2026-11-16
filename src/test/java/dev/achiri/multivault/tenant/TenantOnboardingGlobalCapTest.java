@@ -97,7 +97,7 @@ class TenantOnboardingGlobalCapTest extends BaseIntegrationTest {
         return """
                 {
                   "name": "%s %s",
-                  "planId": "%s",
+                  "planCode": "%s",
                   "admin": {
                     "subject": "sub_cap",
                     "email": "admin@cap.test"
@@ -109,14 +109,14 @@ class TenantOnboardingGlobalCapTest extends BaseIntegrationTest {
                     "allowedAlgorithms": ["RS256"]
                   }
                 }
-                """.formatted(namePrefix, UUID.randomUUID(), activePlanId());
+                """.formatted(namePrefix, UUID.randomUUID(), activePlanCode());
     }
 
-    private UUID activePlanId() {
+    private dev.achiri.multivault.plan.model.PlanCode activePlanCode() {
         return planRepository.findAll().stream()
                 .filter(Plan::getIsActive)
                 .findFirst()
                 .orElseThrow()
-                .getId();
+                .getCode();
     }
 }

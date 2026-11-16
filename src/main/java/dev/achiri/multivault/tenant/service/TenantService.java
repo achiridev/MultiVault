@@ -60,9 +60,8 @@ public class TenantService {
      * del camino del request; ver ADR-0016.
      */
     public CreateTenantResponse create(CreateTenantRequest request) {
-        Plan plan = planRepository.findById(request.planId())
-                .filter(Plan::getIsActive)
-                .orElseThrow(() -> new RecursoNoEncontradoException("plan", request.planId()));
+        Plan plan = planRepository.findByCodeAndIsActiveTrue(request.planCode())
+                .orElseThrow(() -> new RecursoNoEncontradoException("plan", request.planCode().name()));
 
         jwksProvider.probe(request.identityProvider().jwksUri());
 

@@ -225,7 +225,7 @@ class JwksReachabilityProbeTest extends BaseIntegrationTest {
     }
 
     private CreateTenantRequest request(String name, String jwksUri) {
-        return new CreateTenantRequest(name, activePlan().getId(),
+        return new CreateTenantRequest(name, activePlan().getCode(),
                 new CreateTenantRequest.TenantAdminDto(
                         "sub_" + name.hashCode(), "admin@" + Math.abs(name.hashCode()) + ".acme.com", "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(

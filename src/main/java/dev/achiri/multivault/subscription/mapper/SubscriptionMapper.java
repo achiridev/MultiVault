@@ -13,7 +13,7 @@ public interface SubscriptionMapper {
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "tenantId", ignore = true)
-    @Mapping(target = "planId", source = "request.planId")
+    @Mapping(target = "planId", ignore = true)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "startsAt", expression = "java(java.time.Instant.now())")
     @Mapping(target = "endsAt", ignore = true)

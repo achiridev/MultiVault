@@ -809,7 +809,7 @@ class DocumentFlowIntegrationTest extends BaseIntegrationTest {
     private CreateTenantResponse createTenantWithPlan(String name, String subject, Plan plan) {
         CreateTenantResponse response = tenantService.create(new CreateTenantRequest(
                 name,
-                plan.getId(),
+                plan.getCode(),
                 new CreateTenantRequest.TenantAdminDto(subject, subject + "@acme.com", "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(
                         "https://idp.acme.com",

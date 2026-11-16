@@ -198,7 +198,7 @@ class IdempotencyIntegrationTest extends BaseIntegrationTest {
         return """
                 {
                   "name": "%s",
-                  "planId": "%s",
+                  "planCode": "%s",
                   "admin": {
                     "subject": "sub_idem",
                     "email": "admin@idem.test"
@@ -210,15 +210,15 @@ class IdempotencyIntegrationTest extends BaseIntegrationTest {
                     "allowedAlgorithms": ["RS256"]
                   }
                 }
-                """.formatted(name, activePlanId());
+                """.formatted(name, activePlanCode());
     }
 
-    private UUID activePlanId() {
+    private dev.achiri.multivault.plan.model.PlanCode activePlanCode() {
         return planRepository.findAll().stream()
                 .filter(Plan::getIsActive)
                 .findFirst()
                 .orElseThrow()
-                .getId();
+                .getCode();
     }
 
     }

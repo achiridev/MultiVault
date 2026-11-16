@@ -95,7 +95,7 @@ class TenantSchemaIsolationTest extends BaseIntegrationTest {
         Plan plan = planRepository.findAll().stream().filter(Plan::getIsActive).findFirst().orElseThrow();
         CreateTenantResponse response = tenantService.create(new CreateTenantRequest(
                 name,
-                plan.getId(),
+                plan.getCode(),
                 new CreateTenantRequest.TenantAdminDto(subject, subject + "@acme.com", "Admin"),
                 new CreateTenantRequest.TenantIdentityProviderDto(
                         "https://idp.acme.com",
