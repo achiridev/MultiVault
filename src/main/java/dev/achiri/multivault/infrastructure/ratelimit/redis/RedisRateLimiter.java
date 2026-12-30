@@ -29,10 +29,13 @@ public class RedisRateLimiter implements RateLimiter {
     public RateLimitDecision consume(String key, RateLimitScope scope, String ruleId, BucketSpec spec) {
         BucketProxy bucket = proxyManager.builder().build(keyHasher.hash(ruleId, scope, key), configuration(spec));
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+        long remaining = probe.getRemainingTokens();
         if (probe.isConsumed()) {
-            return RateLimitDecision.allowed(ruleId, scope, spec.capacity(), probe.getRemainingTokens());
+            return RateLimitDecision.allowed(
+                    ruleId, scope, spec.capacity(), remaining, spec.timeToFullRefill(remaining));
         }
-        return RateLimitDecision.rejected(ruleId, scope, spec.capacity(), retryAfter(probe, spec));
+        return RateLimitDecision.rejected(
+                ruleId, scope, spec.capacity(), retryAfter(probe, spec), spec.timeToFullRefill(remaining));
     }
 
     private BucketConfiguration configuration(BucketSpec spec) {

@@ -61,7 +61,7 @@ class LocalRateLimiterTest {
     }
 
     @Test
-    void reportsRetryAfterOnRejection() {
+    void reportsResetAndRetryAfterOnRejection() {
         LocalRateLimiter limiter = new LocalRateLimiter();
         consume(limiter, "ip-1");
         consume(limiter, "ip-1");
@@ -70,7 +70,19 @@ class LocalRateLimiterTest {
         RateLimitDecision decision = consume(limiter, "ip-1");
 
         assertThat(decision.retryAfterSeconds()).isPositive();
+        assertThat(decision.resetSeconds()).isEqualTo(3600);
         assertThat(decision.limit()).isEqualTo(3);
+    }
+
+    @Test
+    void reportsTimeToFullRefillAsResetWhenAllowing() {
+        LocalRateLimiter limiter = new LocalRateLimiter();
+        consume(limiter, "ip-1");
+
+        RateLimitDecision decision = consume(limiter, "ip-1");
+
+        assertThat(decision.remaining()).isEqualTo(1);
+        assertThat(decision.resetSeconds()).isEqualTo(2400);
     }
 
     @Test

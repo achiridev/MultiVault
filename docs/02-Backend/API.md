@@ -63,14 +63,25 @@ Todo `/api/**` está sujeto a rate limiting. Los límites son configurables en `
 
 El corte global es un circuit breaker de la aplicación: por más que se roten IPs, no se crean más de 200 tenants por hora.
 
-Respuesta `429` con `ErrorResponse` JSON y headers:
+`POST /api/v1/tenants` **se solapa intencionalmente** con las tres reglas: cada request que pasa consume un token de `onboarding` (IP), uno de `onboarding-global` (global) y uno de `api-default` (IP). Cambiar `api-default` por tanto también afecta al endpoint de onboarding. El orden de evaluación es el de declaración y es fail-fast: un rechazo de `onboarding` no consume los tokens de las reglas posteriores; un rechazo de `onboarding-global` no consume `api-default`; un rechazo de `api-default` ocurre después de haber consumido `onboarding` y `onboarding-global`.
+
+Toda respuesta a una ruta sujeta a rate limiting incluye los headers IETF:
 
 ```
-Retry-After: 3600
 RateLimit-Limit: 3
-RateLimit-Remaining: 0
-RateLimit-Reset: 3600
+RateLimit-Remaining: 2
+RateLimit-Reset: 1200
 ```
+
+`RateLimit-Reset` es **relativo** (delta-seconds hasta que el cupo se restaura), no un timestamp epoch. Cuando una request atraviesa varias reglas, los headers describen la regla más restrictiva evaluada (menor proporción `remaining / limit`; empate: mayor `reset`). Los dos filtros (`IpRateLimitFilter` y `TenantRateLimitFilter`) escriben headers, por lo que en requests autenticados prevalecen los del último filtro que evaluó reglas.
+
+Solo al superar el límite se responde `429` con `ErrorResponse` JSON, los mismos `RateLimit-*` y además:
+
+```
+Retry-After: 1200
+```
+
+`Retry-After` es el tiempo hasta poder reintentar (el siguiente token), mientras que `RateLimit-Reset` es el tiempo hasta recuperar el cupo completo.
 
 Si Redis no está disponible, el límite degrada a un bucket en memoria **por instancia**
 (`fail-mode: CLOSED`): el servicio nunca queda sin límite. Con `fail-mode: OPEN` el tráfico

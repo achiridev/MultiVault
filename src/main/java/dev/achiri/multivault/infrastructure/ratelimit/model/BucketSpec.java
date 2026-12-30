@@ -19,4 +19,14 @@ public record BucketSpec(
             throw new IllegalArgumentException("refillPeriod debe ser positivo");
         }
     }
+
+    public Duration timeToFullRefill(long remaining) {
+        long clamped = Math.min(Math.max(remaining, 0), capacity);
+        long deficit = capacity - clamped;
+        if (deficit == 0) {
+            return Duration.ZERO;
+        }
+        long nanos = Math.ceilDiv(Math.multiplyExact(deficit, refillPeriod.toNanos()), refillTokens);
+        return Duration.ofNanos(nanos);
+    }
 }

@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -52,17 +53,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
         List<RateLimitRule> matched = ruleMatcher.findAll(request).stream()
                 .filter(rule -> rule.scopes().stream().anyMatch(handledScopes::contains))
                 .toList();
+        List<RateLimitDecision> allowed = new ArrayList<>();
         for (RateLimitRule rule : matched) {
-            Optional<RateLimitDecision> rejection = decide(request, rule);
+            Optional<RateLimitDecision> rejection = decide(request, rule, allowed);
             if (rejection.isPresent()) {
                 reject(request, response, rejection.get());
                 return;
             }
         }
+        mostRestrictive(allowed).ifPresent(decision -> writeRateLimitHeaders(response, decision));
         filterChain.doFilter(request, response);
     }
 
-    private Optional<RateLimitDecision> decide(HttpServletRequest request, RateLimitRule rule) {
+    private Optional<RateLimitDecision> decide(
+            HttpServletRequest request, RateLimitRule rule, List<RateLimitDecision> allowed) {
         for (RateLimitScope scope : rule.scopes()) {
             Optional<String> key = keyResolver.resolve(request, scope);
             if (key.isEmpty()) {
@@ -73,8 +77,30 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 return Optional.of(decision);
             }
             metrics.recordConsumed(rule.id());
+            if (decision.limit() > 0) {
+                allowed.add(decision);
+            }
         }
         return Optional.empty();
+    }
+
+    private Optional<RateLimitDecision> mostRestrictive(List<RateLimitDecision> decisions) {
+        RateLimitDecision selected = null;
+        for (RateLimitDecision candidate : decisions) {
+            if (selected == null || isMoreRestrictive(candidate, selected)) {
+                selected = candidate;
+            }
+        }
+        return Optional.ofNullable(selected);
+    }
+
+    private boolean isMoreRestrictive(RateLimitDecision candidate, RateLimitDecision current) {
+        long candidateRemaining = candidate.remaining() * current.limit();
+        long currentRemaining = current.remaining() * candidate.limit();
+        if (candidateRemaining != currentRemaining) {
+            return candidateRemaining < currentRemaining;
+        }
+        return candidate.reset().compareTo(current.reset()) > 0;
     }
 
     private void reject(HttpServletRequest request, HttpServletResponse response, RateLimitDecision decision)
@@ -92,6 +118,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private void writeRateLimitHeaders(HttpServletResponse response, RateLimitDecision decision) {
         response.setHeader(LIMIT_HEADER, String.valueOf(decision.limit()));
         response.setHeader(REMAINING_HEADER, String.valueOf(decision.remaining()));
-        response.setHeader(RESET_HEADER, String.valueOf(decision.retryAfterSeconds()));
+        response.setHeader(RESET_HEADER, String.valueOf(decision.resetSeconds()));
     }
 }

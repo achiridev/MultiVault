@@ -54,7 +54,7 @@ class RateLimitFilterTest {
     @Test
     void rejectsRequestWhenTheLimiterRejects() throws Exception {
         StubLimiter limiter = new StubLimiter(RateLimitDecision.rejected(
-                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42)));
+                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42), Duration.ofSeconds(3600)));
         RateLimitFilter filter = new RateLimitFilter(matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP)),
                 limiter, new StubKeyResolver(), metrics(), new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()),
                 Set.of(RateLimitScope.IP), properties(true));
@@ -67,7 +67,7 @@ class RateLimitFilterTest {
         assertThat(response.getStatus()).isEqualTo(429);
         assertThat(response.getHeader("RateLimit-Limit")).isEqualTo("3");
         assertThat(response.getHeader("RateLimit-Remaining")).isEqualTo("0");
-        assertThat(response.getHeader("RateLimit-Reset")).isEqualTo("42");
+        assertThat(response.getHeader("RateLimit-Reset")).isEqualTo("3600");
         assertThat(response.getHeader("Retry-After")).isEqualTo("42");
         assertThat(response.getContentAsString())
                 .contains("\"status\":429")
@@ -78,8 +78,9 @@ class RateLimitFilterTest {
     void rejectsOnTheFirstScopeThatExhaustsTheBucket() throws Exception {
         StubKeyResolver keyResolver = new StubKeyResolver();
         StubLimiter limiter = new StubLimiter(
-                RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2),
-                RateLimitDecision.rejected("onboarding", RateLimitScope.GLOBAL, 200, Duration.ofSeconds(60)));
+                RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2, Duration.ofHours(1)),
+                RateLimitDecision.rejected(
+                        "onboarding", RateLimitScope.GLOBAL, 200, Duration.ofSeconds(60), Duration.ofHours(1)));
         RateLimitFilter filter = new RateLimitFilter(
                 matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP, RateLimitScope.GLOBAL)),
                 limiter, keyResolver, metrics(), new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()),
@@ -97,7 +98,8 @@ class RateLimitFilterTest {
 
     @Test
     void skipsScopesWithoutAResolvableKey() throws Exception {
-        StubLimiter limiter = new StubLimiter(RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2));
+        StubLimiter limiter = new StubLimiter(
+                RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2, Duration.ofHours(1)));
         RateLimitFilter filter = new RateLimitFilter(
                 matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP, RateLimitScope.TENANT)),
                 limiter, (req, scope) -> Optional.empty(), metrics(),
@@ -113,7 +115,8 @@ class RateLimitFilterTest {
 
     @Test
     void consumesOneTokenPerMatchingScope() throws Exception {
-        StubLimiter limiter = new StubLimiter(RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2));
+        StubLimiter limiter = new StubLimiter(
+                RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 2, Duration.ofHours(1)));
         RateLimitFilter filter = new RateLimitFilter(matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP)),
                 limiter, new StubKeyResolver(), metrics(),
                 new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()), Set.of(RateLimitScope.IP),
@@ -127,9 +130,68 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void writesRelativeHeadersOnAllowedResponsesWithoutRetryAfter() throws Exception {
+        StubLimiter limiter = new StubLimiter(RateLimitDecision.allowed(
+                "onboarding", RateLimitScope.IP, 3, 2, Duration.ofSeconds(2400)));
+        RateLimitFilter filter = new RateLimitFilter(matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP)),
+                limiter, new StubKeyResolver(), metrics(),
+                new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()), Set.of(RateLimitScope.IP),
+                properties(true));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RecordingChain chain = new RecordingChain();
+
+        filter.doFilter(request("/api/v1/documents", "203.0.113.5"), response, chain);
+
+        assertThat(chain.invoked).isTrue();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getHeader("RateLimit-Limit")).isEqualTo("3");
+        assertThat(response.getHeader("RateLimit-Remaining")).isEqualTo("2");
+        assertThat(response.getHeader("RateLimit-Reset")).isEqualTo("2400");
+        assertThat(response.getHeader("Retry-After")).isNull();
+    }
+
+    @Test
+    void reportsTheMostRestrictiveRuleInHeaders() throws Exception {
+        StubLimiter limiter = new StubLimiter(
+                RateLimitDecision.allowed("onboarding", RateLimitScope.IP, 3, 1, Duration.ofHours(1)),
+                RateLimitDecision.allowed("api-default", RateLimitScope.IP, 300, 299, Duration.ofMinutes(1)));
+        RateLimitFilter filter = new RateLimitFilter(
+                matcherFor(rule("onboarding", "POST:/api/v1/tenants", RateLimitScope.IP),
+                        rule("api-default", "/api/**", RateLimitScope.IP)),
+                limiter, new StubKeyResolver(), metrics(),
+                new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()), Set.of(RateLimitScope.IP),
+                properties(true));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RecordingChain chain = new RecordingChain();
+
+        MockHttpServletRequest request = request("/api/v1/tenants", "203.0.113.5");
+        request.setMethod(HttpMethod.POST.name());
+        filter.doFilter(request, response, chain);
+
+        assertThat(chain.invoked).isTrue();
+        assertThat(response.getHeader("RateLimit-Limit")).isEqualTo("3");
+        assertThat(response.getHeader("RateLimit-Remaining")).isEqualTo("1");
+        assertThat(response.getHeader("RateLimit-Reset")).isEqualTo("3600");
+        assertThat(response.getHeader("Retry-After")).isNull();
+    }
+
+    @Test
+    void omitsRateLimitHeadersWhenNoRuleApplies() throws Exception {
+        RateLimitFilter filter = filterFor(rule("other", "/other/**", RateLimitScope.IP), RateLimitScope.IP);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request("/api/v1/documents", "203.0.113.5"), response, new RecordingChain());
+
+        assertThat(response.getHeader("RateLimit-Limit")).isNull();
+        assertThat(response.getHeader("RateLimit-Remaining")).isNull();
+        assertThat(response.getHeader("RateLimit-Reset")).isNull();
+        assertThat(response.getHeader("Retry-After")).isNull();
+    }
+
+    @Test
     void skipsEnforcementWhenRateLimitingIsDisabled() throws Exception {
         StubLimiter limiter = new StubLimiter(RateLimitDecision.rejected(
-                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42)));
+                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42), Duration.ofHours(1)));
         RateLimitFilter filter = new RateLimitFilter(
                 matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP)),
                 limiter, new StubKeyResolver(), metrics(),
@@ -148,7 +210,7 @@ class RateLimitFilterTest {
     @Test
     void enforcesRulesWhenRateLimitingIsEnabled() throws Exception {
         StubLimiter limiter = new StubLimiter(RateLimitDecision.rejected(
-                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42)));
+                "onboarding", RateLimitScope.IP, 3, Duration.ofSeconds(42), Duration.ofHours(1)));
         RateLimitFilter filter = new RateLimitFilter(
                 matcherFor(rule("onboarding", "/api/**", RateLimitScope.IP)),
                 limiter, new StubKeyResolver(), metrics(),
@@ -165,7 +227,8 @@ class RateLimitFilterTest {
     }
 
     private static RateLimitFilter filterFor(RateLimitProperties.Rule rule, RateLimitScope... scopes) {
-        return new RateLimitFilter(matcherFor(rule), new StubLimiter(RateLimitDecision.allowed("r", RateLimitScope.IP, 3, 2)),
+        return new RateLimitFilter(matcherFor(rule), new StubLimiter(
+                        RateLimitDecision.allowed("r", RateLimitScope.IP, 3, 2, Duration.ofMinutes(1))),
                 new StubKeyResolver(), metrics(),
                 new JsonErrorWriter(new tools.jackson.databind.json.JsonMapper()), Set.of(scopes), properties(true));
     }
@@ -175,9 +238,9 @@ class RateLimitFilterTest {
                 RateLimitProperties.FailMode.CLOSED, List.of());
     }
 
-    private static RateLimitRuleMatcher matcherFor(RateLimitProperties.Rule rule) {
+    private static RateLimitRuleMatcher matcherFor(RateLimitProperties.Rule... rules) {
         return new RateLimitRuleMatcher(new RateLimitProperties(true, "mv:rl:", "pepper",
-                RateLimitProperties.FailMode.CLOSED, List.of(rule)));
+                RateLimitProperties.FailMode.CLOSED, List.of(rules)));
     }
 
     private static RateLimitProperties.Rule rule(String id, String path, RateLimitScope... scopes) {

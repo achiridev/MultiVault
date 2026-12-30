@@ -385,14 +385,23 @@ All `/api/**` traffic is subject to rate limiting. Rules are configured under `m
 
 The global rule is an application-wide circuit breaker: rotating IPs cannot create more than 200 tenants per hour. Key material is HMAC-SHA256-hashed with `RATE_LIMIT_KEY_SALT` before hitting Redis; buckets expire automatically.
 
-A rejected request returns `429` with an `ErrorResponse` JSON body and headers:
+`POST /api/v1/tenants` intentionally overlaps all three rules: a passing request consumes one token from `onboarding`, one from `onboarding-global` and one from `api-default`. Evaluation follows declaration order and is fail-fast, so a rejection stops the request without consuming later rules, while tokens from earlier rules remain consumed. Tuning `api-default` therefore also affects onboarding.
+
+Every response subject to rate limiting carries IETF headers:
 
 ```
-Retry-After: 3600
 RateLimit-Limit: 3
-RateLimit-Remaining: 0
-RateLimit-Reset: 3600
+RateLimit-Remaining: 2
+RateLimit-Reset: 1200
 ```
+
+`RateLimit-Reset` is relative (delta-seconds until the full quota is restored), not an epoch timestamp. With multiple matching rules, the headers describe the most restrictive one (lowest `remaining / limit`, tie broken by higher `reset`). Only when the limit is exceeded does the request return `429` with an `ErrorResponse` JSON body, the same `RateLimit-*` headers and `Retry-After`:
+
+```
+Retry-After: 1200
+```
+
+`Retry-After` is the time until the next token is available, while `RateLimit-Reset` is the time until the bucket is fully restored.
 
 If Redis is unavailable, `fail-mode: CLOSED` falls back to a per-instance in-memory bucket so traffic is never left unlimited. `fail-mode: OPEN` lets traffic through while Redis is down. `RATELIMIT_ENABLED=false` is a kill switch that disables all rate-limit filters.
 

@@ -83,7 +83,8 @@ class FailModeRateLimiterTest {
         @Override
         public RateLimitDecision consume(String key, RateLimitScope scope, String ruleId, BucketSpec spec) {
             calls++;
-            return RateLimitDecision.allowed(ruleId, scope, spec.capacity(), spec.capacity() - 1);
+            return RateLimitDecision.allowed(
+                    ruleId, scope, spec.capacity(), spec.capacity() - 1, spec.refillPeriod());
         }
     }
 }

@@ -43,11 +43,14 @@ public class LocalRateLimiter implements RateLimiter {
                 ruleId + ':' + scope.name() + ':' + key, ignored -> new LocalBucket(newBucket(spec)));
         ConsumptionProbe probe = local.bucket().tryConsumeAndReturnRemaining(1);
         local.touch(clock.instant());
+        long remaining = probe.getRemainingTokens();
         if (probe.isConsumed()) {
-            return RateLimitDecision.allowed(ruleId, scope, spec.capacity(), probe.getRemainingTokens());
+            return RateLimitDecision.allowed(
+                    ruleId, scope, spec.capacity(), remaining, spec.timeToFullRefill(remaining));
         }
         return RateLimitDecision.rejected(
-                ruleId, scope, spec.capacity(), Duration.ofNanos(probe.getNanosToWaitForRefill()));
+                ruleId, scope, spec.capacity(), Duration.ofNanos(probe.getNanosToWaitForRefill()),
+                spec.timeToFullRefill(remaining));
     }
 
     private Bucket newBucket(BucketSpec spec) {

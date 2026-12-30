@@ -1,6 +1,9 @@
 package dev.achiri.multivault.infrastructure.ratelimit.config;
 
+import dev.achiri.multivault.infrastructure.ratelimit.model.RateLimitRule;
+import dev.achiri.multivault.infrastructure.ratelimit.web.RateLimitRuleMatcher;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
@@ -44,6 +47,17 @@ class ProductionRateLimitRulesTest {
 
         assertThat(apiKeysManage.scopes()).containsExactly("API_KEY", "TENANT");
         assertThat(apiKeysManage.spec().capacity()).isEqualTo(20);
+    }
+
+    @Test
+    void tenantOnboardingOverlapsTheThreeConfiguredRulesInDeclarationOrder() {
+        RateLimitRuleMatcher matcher = new RateLimitRuleMatcher(properties());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("POST");
+        request.setRequestURI("/api/v1/tenants");
+
+        assertThat(matcher.findAll(request)).extracting(RateLimitRule::id)
+                .containsExactly("onboarding", "onboarding-global", "api-default");
     }
 
     @Test
