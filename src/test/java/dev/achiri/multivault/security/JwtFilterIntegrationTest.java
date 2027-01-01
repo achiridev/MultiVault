@@ -6,14 +6,18 @@ import dev.achiri.multivault.apikey.model.ApiKeyType;
 import dev.achiri.multivault.apikey.repository.ApiKeyRepository;
 import dev.achiri.multivault.apikey.service.ApiKeyHasher;
 import dev.achiri.multivault.infrastructure.security.codec.JwtJackson3Serializer;
+import dev.achiri.multivault.plan.model.Plan;
+import dev.achiri.multivault.plan.repository.PlanRepository;
 import dev.achiri.multivault.support.BaseIntegrationTest;
 import dev.achiri.multivault.tenant.model.Tenant;
 import dev.achiri.multivault.tenant.model.TenantMember;
 import dev.achiri.multivault.tenant.model.TenantIdentityProvider;
 import dev.achiri.multivault.tenant.model.TenantStatus;
+import dev.achiri.multivault.tenant.model.TenantUsage;
 import dev.achiri.multivault.tenant.repository.TenantIdentityProviderRepository;
 import dev.achiri.multivault.tenant.repository.TenantMemberRepository;
 import dev.achiri.multivault.tenant.repository.TenantRepository;
+import dev.achiri.multivault.tenant.repository.TenantUsageRepository;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,6 +71,12 @@ class JwtFilterIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private TenantMemberRepository tenantMemberRepository;
+
+    @Autowired
+    private TenantUsageRepository tenantUsageRepository;
+
+    @Autowired
+    private PlanRepository planRepository;
 
     @Autowired
     private ApiKeyRepository apiKeyRepository;
@@ -293,11 +303,17 @@ class JwtFilterIntegrationTest extends BaseIntegrationTest {
     }
 
     private UUID createTenant() {
+        Plan plan = planRepository.findByIsActiveTrue().getFirst();
         Tenant tenant = new Tenant();
         tenant.setName("test tenant");
         tenant.setSchemaName("mv_test_" + UUID.randomUUID().toString().replace("-", ""));
         tenant.setStatus(TenantStatus.ACTIVE);
-        return tenantRepository.saveAndFlush(tenant).getId();
+        tenant.setCurrentPlanId(plan.getId());
+        UUID id = tenantRepository.saveAndFlush(tenant).getId();
+        TenantUsage usage = new TenantUsage();
+        usage.setTenantId(id);
+        tenantUsageRepository.saveAndFlush(usage);
+        return id;
     }
 
     private void configureIdentityProvider(UUID tenantId, List<String> allowedAlgorithms) {

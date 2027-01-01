@@ -4,6 +4,8 @@ import dev.achiri.multivault.infrastructure.security.ScopeAuthorities;
 import dev.achiri.multivault.infrastructure.security.apikey.ApiKeyAuthenticationFilter;
 import dev.achiri.multivault.infrastructure.security.apikey.ApiKeyIdentity;
 import dev.achiri.multivault.common.exception.InvalidJwtException;
+import dev.achiri.multivault.common.exception.LimiteUsuariosPlanExcedidoException;
+import dev.achiri.multivault.infrastructure.ratelimit.handler.JsonErrorWriter;
 import dev.achiri.multivault.infrastructure.security.jwt.model.TenantUserPrincipal;
 import dev.achiri.multivault.infrastructure.security.jwt.model.ValidatedJwt;
 import dev.achiri.multivault.tenant.model.TenantMember;
@@ -13,6 +15,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -33,6 +36,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final MultiIssuerJwtDecoder jwtDecoder;
     private final TenantMemberService tenantMemberService;
+    private final JsonErrorWriter jsonErrorWriter;
 
     @Override
     protected void doFilterInternal(
@@ -79,6 +83,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
         } catch (InvalidJwtException e) {
             SecurityContextHolder.clearContext();
+        } catch (LimiteUsuariosPlanExcedidoException e) {
+            SecurityContextHolder.clearContext();
+            jsonErrorWriter.write(response, HttpStatus.CONFLICT.value(), e.getMessage());
+            return;
         }
 
         filterChain.doFilter(request, response);

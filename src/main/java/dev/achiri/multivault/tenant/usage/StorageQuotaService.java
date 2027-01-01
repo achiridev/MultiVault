@@ -27,7 +27,7 @@ public class StorageQuotaService {
         Tenant tenant = requireTenant(tenantId);
         Plan plan = requirePlan(tenant.getCurrentPlanId());
         long usedBytes = storageBytesUsed(tenantId);
-        if (usedBytes + additionalBytes > plan.getMaxStorageBytes()) {
+        if (additionalBytes > plan.getMaxStorageBytes() - usedBytes) {
             throw new AlmacenamientoPlanExcedidoException(usedBytes + additionalBytes, plan.getMaxStorageBytes());
         }
     }
@@ -41,7 +41,12 @@ public class StorageQuotaService {
 
     @Transactional
     public void addStorageBytes(UUID tenantId, long addedBytes) {
-        tenantUsageRepository.incrementStorageBytes(tenantId, addedBytes);
+        if (tenantUsageRepository.incrementStorageBytesWithinLimit(tenantId, addedBytes) == 0) {
+            Tenant tenant = requireTenant(tenantId);
+            Plan plan = requirePlan(tenant.getCurrentPlanId());
+            long usedBytes = storageBytesUsed(tenantId);
+            throw new AlmacenamientoPlanExcedidoException(usedBytes + addedBytes, plan.getMaxStorageBytes());
+        }
     }
 
     private Tenant requireTenant(UUID tenantId) {

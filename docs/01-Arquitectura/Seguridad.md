@@ -93,7 +93,7 @@ La consecuencia asumida es que la key SERVICE puede **crear** identidades: un `o
 - [x] Implementar validación de scopes de API keys (`SCOPE_<scope>`, método-level; faltará constraint del catálogo al crear keys por API)
 - [x] Rate limiting distribuido por IP con corte global, `Idempotency-Key` y aprovisionamiento asíncrono en `POST /api/v1/tenants` — ADR-0016
 - [x] Resolución de IP real detrás de proxies de confianza (`TrustedProxyClientIpResolver`), compartida por auditoría y rate limiting
-- [ ] Implementar rate limiting por tenant y por API key (`max_requests_per_minute` del plan sigue sin enforcement)
+- [x] Implementar rate limiting por tenant a partir de `plan.max_requests_per_minute` (regla `plan-requests`, ADR-0020) — reglas estáticas de `application.yaml` para API key siguen disponibles
 - [ ] Aplicar REVOKE a nivel de base de datos para `audit_log`
 - [x] Implementar infraestructura de auditoría de eventos (paquete `audit/` + ADR-0003) — falta cubrir eventos específicos de seguridad (logins fallidos, keys revocadas)
 - [x] Validar la atribución del actor en el boundary (claim `sub` del IdP con credencial SERVICE, `MiembroInvalidoException` si está inactivo) — ADR-0017
@@ -110,6 +110,6 @@ La consecuencia asumida es que la key SERVICE puede **crear** identidades: un `o
 - ¿Se implementa cifrado del lado del cliente para documentos sensibles?
 - ¿Hay requerimientos de Data Residency / GDPR?
 - ~~¿Se aplica rate limiting a `POST /api/v1/tenants`?~~ **Resuelto por [ADR-0016](../06-Decisiones/ADR-0016.md)**: 3 tenants/hora por IP con corte global de 200/hora, `Idempotency-Key` y aprovisionamiento asíncrono, así que el request anónimo ya no paga `CREATE SCHEMA` ni Flyway.
-- ¿Se aplica un límite por tenant y por API key a partir de `plan.max_requests_per_minute`? La columna está sembrada desde `V2__plan_seed.sql` (FREE 60, PRO 1000, BUSINESS 3000, ENTERPRISE 6000) pero nadie la lee. La decisión de no meter una lectura de `plan` en el camino caliente está en ADR-0016.
+- ~~¿Se aplica un límite por tenant y por API key a partir de `plan.max_requests_per_minute`?~~ **Resuelto por [ADR-0020](../06-Decisiones/ADR-0020.md)**: se aplica por tenant como regla dinámica `plan-requests` (`BucketSpec` de 1 minuto) resuelta vía `TenantPlanLimitService` con caché Redis `tenantPlanLimits` (TTL 5 min), sin leer `plan` en cada request (coherente con ADR-0016). Valores seed: FREE 60, PRO 1000, BUSINESS 3000, ENTERPRISE 6000.
 - ~~¿Cómo se evita que una escritura quede atribuida a un id inexistente o a un miembro de otro tenant?~~ **Resuelto por [ADR-0017](../06-Decisiones/ADR-0017.md)**: el actor se referencia por el claim `sub` del IdP y se resuelve dentro del tenant del caller. Hereda una pregunta abierta: cómo distinguir en el log una identidad probada por un login de una asertada por una credencial SERVICE (ver "Lo que este ADR no decide").
 - ¿Quién puede compartir documentos con personas fuera del tenant, y con qué credencial se atribuyen esas escrituras? Hoy no existe compartir con externos: solo usuarios del IdP del propio tenant. Cuando exista, las filas `tenant_member` creadas por invitación nacen sin verificación de identidad, y ese es el punto donde una columna de estado (p. ej. `verified_at`) tendría su primer consumidor real.

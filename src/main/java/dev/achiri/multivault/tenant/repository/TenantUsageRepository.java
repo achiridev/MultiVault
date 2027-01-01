@@ -15,7 +15,16 @@ public interface TenantUsageRepository extends JpaRepository<TenantUsage, UUID> 
 
     Optional<TenantUsage> findByTenantId(UUID tenantId);
 
-    @Modifying
-    @Query("UPDATE TenantUsage u SET u.storageBytesUsed = u.storageBytesUsed + :bytes WHERE u.tenantId = :tenantId")
-    int incrementStorageBytes(@Param("tenantId") UUID tenantId, @Param("bytes") long bytes);
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE public.tenant_usage u
+               SET storage_bytes_used = u.storage_bytes_used + :bytes,
+                   updated_at = now()
+              FROM public.tenant t
+              JOIN public.plan p ON p.id = t.current_plan_id
+             WHERE u.tenant_id = :tenantId
+               AND t.id = u.tenant_id
+               AND u.storage_bytes_used + :bytes <= p.max_storage_bytes
+            """, nativeQuery = true)
+    int incrementStorageBytesWithinLimit(@Param("tenantId") UUID tenantId, @Param("bytes") long bytes);
 }

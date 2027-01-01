@@ -50,7 +50,9 @@ class JwtAuthenticationFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new JwtAuthenticationFilter(jwtDecoder, tenantMemberService);
+        filter = new JwtAuthenticationFilter(jwtDecoder, tenantMemberService,
+                new dev.achiri.multivault.infrastructure.ratelimit.handler.JsonErrorWriter(
+                        new tools.jackson.databind.json.JsonMapper()));
     }
 
     @AfterEach

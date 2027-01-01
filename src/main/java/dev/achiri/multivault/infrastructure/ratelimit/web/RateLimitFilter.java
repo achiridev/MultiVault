@@ -50,11 +50,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        List<RateLimitRule> matched = ruleMatcher.findAll(request).stream()
+        Optional<RateLimitDecision> earlyRejection = rejectBeforeRules(request);
+        if (earlyRejection.isPresent()) {
+            reject(request, response, earlyRejection.get());
+            return;
+        }
+        List<RateLimitRule> matched = new ArrayList<>(ruleMatcher.findAll(request));
+        matched.addAll(additionalRules(request));
+        List<RateLimitRule> applicable = matched.stream()
                 .filter(rule -> rule.scopes().stream().anyMatch(handledScopes::contains))
                 .toList();
         List<RateLimitDecision> allowed = new ArrayList<>();
-        for (RateLimitRule rule : matched) {
+        for (RateLimitRule rule : applicable) {
             Optional<RateLimitDecision> rejection = decide(request, rule, allowed);
             if (rejection.isPresent()) {
                 reject(request, response, rejection.get());
@@ -63,6 +70,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         mostRestrictive(allowed).ifPresent(decision -> writeRateLimitHeaders(response, decision));
         filterChain.doFilter(request, response);
+    }
+
+    protected Optional<RateLimitDecision> rejectBeforeRules(HttpServletRequest request) {
+        return Optional.empty();
+    }
+
+    protected List<RateLimitRule> additionalRules(HttpServletRequest request) {
+        return List.of();
     }
 
     private Optional<RateLimitDecision> decide(

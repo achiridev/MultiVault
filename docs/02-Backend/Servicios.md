@@ -12,7 +12,9 @@ Documentar la capa de servicios de la aplicación, sus responsabilidades y depen
 
 `DocumentService` (`document/service/`, `@Transactional`) implementa el flujo de documentos metadata-only (ADR-0009 / decisión de storage): `create` inserta `document` (status ACTIVE; el trigger DB crea la fila OWNER) + versión v1 y repunta `current_version_id`; `addVersion` calcula `version_number = max + 1` (la UNIQUE `(document_id, version_number)` cubre la concurrencia), crea la versión inmutable y repunta el current; `get` devuelve el documento con su versión actual. El `storageKey` lo genera la app como `{schema}/{documentId}/{versionNumber}/{checksum}`; el actor (`owner_user_id`/`created_by`) lo resuelve `DocumentController` desde el principal (JWT → `memberId`; key SERVICE → claim `sub` del IdP, obligatorio, resuelto por `TenantMemberService.upsert`, ADR-0017).
 
-`StorageQuotaService` (`tenant/usage/`) enforce la cuota de almacenamiento del plan (ADR-0013): `assertCapacity(tenantId, sizeBytes)` valida la capacidad antes de subir un archivo (exceso → `AlmacenamientoPlanExcedidoException`, HTTP 409) y `addStorageBytes(tenantId, bytes)` incrementa `tenant_usage.storage_bytes_used` con un `UPDATE` atómico dentro de la misma transacción que persiste la versión. El plan proviene de `Tenant.current_plan_id` → `plan.max_storage_bytes`.
+`StorageQuotaService` (`tenant/usage/`) enforce la cuota de almacenamiento del plan (ADR-0013, ADR-0020): `assertCapacity(tenantId, sizeBytes)` valida la capacidad antes de subir un archivo (exceso → `AlmacenamientoPlanExcedidoException`, HTTP 409) y `addStorageBytes(tenantId, bytes)` incrementa `tenant_usage.storage_bytes_used` con un `UPDATE` condicional contra `plan.max_storage_bytes` dentro de la misma transacción que persiste la versión; si el `UPDATE` no afecta filas lanza la misma excepción, cerrando la carrera entre subidas concurrentes. El plan proviene de `Tenant.current_plan_id` → `plan.max_storage_bytes`.
+
+`UserQuotaService` (`tenant/usage/`) hace el pre-check de `max_users` (`tenant_usage.user_count` vs `plan.max_users`) antes del alta de un `tenant_member`; la garantía atómica la da el trigger `trg_tenant_member_usage` (migración V4), que además mantiene `user_count`. El exceso se traduce a `LimiteUsuariosPlanExcedidoException` (HTTP 409 en `GlobalExceptionHandler` y en `JwtAuthenticationFilter`). `TenantPlanLimitService` (`plan/service/`) resuelve `max_requests_per_minute` con caché Redis `tenantPlanLimits` (TTL 5 min) para la regla dinámica `plan-requests` de `TenantRateLimitFilter` (ADR-0020).
 
 ## Información encontrada
 
@@ -48,16 +50,18 @@ El diseño de los servicios se infiere de las entidades y la funcionalidad esper
 - No se permite crear carpetas con el mismo nombre en la misma raíz/parent
 - El path materializado se actualiza al mover carpetas
 - Al crear un documento, se inserta automáticamente el permiso OWNER (via trigger DB)
-- `max_users` limita los miembros activos por tenant (`tenant_member`); no aplica a `platform_user` ni `api_key`. **Enforcement pendiente**: no existe trigger en `tenant_usage.user_count` ni validación en app (ver BaseDatos)
-- `max_storage_bytes` limita el almacenamiento total del tenant: enforcement vía `StorageQuotaService` (ADR-0013), HTTP 409 al exceder, contador `tenant_usage.storage_bytes_used` con `UPDATE` atómico en la misma TX
+- `max_users` limita los miembros activos por tenant (`tenant_member`); no aplica a `platform_user` ni a `api_key`. Enforcement en `UserQuotaService` + trigger `trg_tenant_member_usage` que mantiene `tenant_usage.user_count`, HTTP 409 al exceder (ADR-0020)
+- `max_storage_bytes` limita el almacenamiento total del tenant: enforcement vía `StorageQuotaService` (ADR-0013/0020), HTTP 409 al exceder, contador `tenant_usage.storage_bytes_used` con `UPDATE` condicional en la misma TX
+- `max_requests_per_minute` limita las requests por minuto de cada tenant autenticado: regla dinámica `plan-requests` en `TenantRateLimitFilter` con caché Redis `tenantPlanLimits`, HTTP 429 al exceder (ADR-0020)
 - Los audit_log son insert-only
 
 ## Pendientes
 
 - [x] Implementar `TenantService.create` (organización + aprovisionamiento de schema + API key inicial)
 - [x] Implementar `TenantLifecycleService` (cancel/suspend/reinstate con validación de transiciones)
-- [ ] Implementar enforcement de `max_users` (trigger `tenant_usage.user_count` o validación en app)
-- [x] Implementar enforcement de `max_storage_bytes` (ADR-0013, contador `tenant_usage.storage_bytes_used`)
+- [x] Implementar enforcement de `max_users` (trigger `tenant_usage.user_count` + pre-check en app, ADR-0020)
+- [x] Implementar enforcement de `max_storage_bytes` (ADR-0013, `UPDATE` condicional ADR-0020)
+- [x] Implementar enforcement de `max_requests_per_minute` (regla `plan-requests` por tenant, ADR-0020)
 - [ ] Implementar resto de servicios del schema público
 - [x] Implementar `DocumentService` del schema de tenant (`create`/`addVersion`/`get`); pendientes folder y permissions
 - [ ] Implementar servicio de almacenamiento S3/MinIO (pendiente de ADR de storage)

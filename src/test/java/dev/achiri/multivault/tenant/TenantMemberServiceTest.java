@@ -1,8 +1,10 @@
 package dev.achiri.multivault.tenant;
 
+import dev.achiri.multivault.common.exception.LimiteUsuariosPlanExcedidoException;
 import dev.achiri.multivault.tenant.model.TenantMember;
 import dev.achiri.multivault.tenant.repository.TenantMemberRepository;
 import dev.achiri.multivault.tenant.service.TenantMemberService;
+import dev.achiri.multivault.tenant.usage.UserQuotaService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -13,7 +15,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,6 +30,9 @@ class TenantMemberServiceTest {
     @Mock
     private TenantMemberRepository tenantMemberRepository;
 
+    @Mock
+    private UserQuotaService userQuotaService;
+
     @InjectMocks
     private TenantMemberService tenantMemberService;
 
@@ -33,7 +40,7 @@ class TenantMemberServiceTest {
     void createsMemberWhenSubjectIsUnknown() {
         when(tenantMemberRepository.findByTenantIdAndSubject(TENANT_ID, "sub_new"))
                 .thenReturn(Optional.empty());
-        when(tenantMemberRepository.save(any(TenantMember.class))).thenAnswer(call -> call.getArgument(0));
+        when(tenantMemberRepository.saveAndFlush(any(TenantMember.class))).thenAnswer(call -> call.getArgument(0));
 
         TenantMember member = tenantMemberService.upsert(TENANT_ID, "sub_new", "nuevo@acme.com", "Nuevo");
 
@@ -41,7 +48,33 @@ class TenantMemberServiceTest {
         assertThat(member.getSubject()).isEqualTo("sub_new");
         assertThat(member.getEmail()).isEqualTo("nuevo@acme.com");
         assertThat(member.getFirstSeenAt()).isNotNull();
-        verify(tenantMemberRepository).save(any(TenantMember.class));
+        verify(userQuotaService).assertCapacity(TENANT_ID);
+        verify(tenantMemberRepository).saveAndFlush(any(TenantMember.class));
+    }
+
+    @Test
+    void translatesTriggerUserLimitViolationToPlanException() {
+        when(tenantMemberRepository.findByTenantIdAndSubject(TENANT_ID, "sub_new"))
+                .thenReturn(Optional.empty());
+        when(tenantMemberRepository.saveAndFlush(any(TenantMember.class))).thenThrow(
+                new org.springframework.dao.DataIntegrityViolationException(
+                        "could not execute statement",
+                        new java.sql.SQLException("ERROR: plan_user_limit_exceeded tenant=1")));
+
+        assertThatThrownBy(() -> tenantMemberService.upsert(TENANT_ID, "sub_new", "nuevo@acme.com", "Nuevo"))
+                .isInstanceOf(LimiteUsuariosPlanExcedidoException.class);
+    }
+
+    @Test
+    void rejectsNewMemberWhenPlanUserLimitIsReached() {
+        when(tenantMemberRepository.findByTenantIdAndSubject(TENANT_ID, "sub_new"))
+                .thenReturn(Optional.empty());
+        doThrow(new LimiteUsuariosPlanExcedidoException(3, 3)).when(userQuotaService).assertCapacity(TENANT_ID);
+
+        assertThatThrownBy(() -> tenantMemberService.upsert(TENANT_ID, "sub_new", "nuevo@acme.com", "Nuevo"))
+                .isInstanceOf(LimiteUsuariosPlanExcedidoException.class);
+
+        verify(tenantMemberRepository, never()).saveAndFlush(any(TenantMember.class));
     }
 
     @Test
@@ -108,7 +141,7 @@ class TenantMemberServiceTest {
 
         tenantMemberService.upsert(TENANT_ID, "sub_admin", "admin@acme.com", "Admin");
 
-        verify(tenantMemberRepository, never()).save(any(TenantMember.class));
+        verify(tenantMemberRepository, never()).saveAndFlush(any(TenantMember.class));
     }
 
     private TenantMember memberWithEmail(String email) {

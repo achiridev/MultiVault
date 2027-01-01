@@ -11,6 +11,8 @@ La base de datos está completamente modelada a nivel SQL con tres archivos:
 2. `db/tenant/V1__tenant_schema.sql` — Schema por tenant (116 líneas, 4 tablas + trigger + FK circular)
 3. `db/tenant/V2__fix_document_owner_permission_trigger.sql` — Trigger owner permission independiente del `search_path`
 
+Migraciones públicas posteriores: `V2__plan_seed.sql` (catálogo de planes), `V3__api_key_scoped_bootstrap.sql` (scopes acotados y autoría de API keys) y `V4__plan_limits_enforcement.sql` (backfill de `tenant_usage.user_count` + trigger `trg_tenant_member_usage` que mantiene el contador y enforce `max_users`, ADR-0020).
+
 Flyway está habilitado (`spring-boot-starter-flyway` + `flyway-database-postgresql`) y ejecuta las migraciones de `classpath:db/migration` al arrancar contra el DataSource de `DB_URL`. Las migraciones ya aplicadas se registran en la tabla `flyway_schema_history`. El template por tenant (`classpath:db/tenant`) NO lo ejecuta el Flyway principal: se aplica por schema con una instancia Flyway programática al aprovisionar cada tenant (ADR-0004).
 
 ### Setup local (perfil `local`)
@@ -33,7 +35,7 @@ Flyway está habilitado (`spring-boot-starter-flyway` + `flyway-database-postgre
 | `api_key` | id, tenant_id, name, key_prefix, key_hash, key_type, scopes, last_used_at | PK, FK(tenant), PARTIAL UNIQUE INDEX(key_hash WHERE NOT revoked) |
 | `platform_user` | id, email, password_hash, full_name, role | PK, UNIQUE(email), CHECK role IN(SUPER_ADMIN, SUPPORT) |
 | `tenant_member` | id, tenant_id, subject, display_name, email, is_active | PK, FK(tenant), UNIQUE(tenant_id, subject) |
-| `tenant_usage` | tenant_id, storage_bytes_used, user_count | PK(FK tenant), CHECK(storage >= 0) |
+| `tenant_usage` | tenant_id, storage_bytes_used, user_count | PK(FK tenant), CHECK(storage >= 0), CHECK(user_count >= 0). `storage_bytes_used` lo incrementa `StorageQuotaService` con `UPDATE` condicional (ADR-0013/0020); `user_count` lo mantiene el trigger `trg_tenant_member_usage` y rechaza altas/activaciones sobre `plan.max_users` (ADR-0020) |
 | `audit_log` | id, tenant_id, actor_user_id, actor_type, action, resource_type, resource_id, ip_address, user_agent, metadata(JSONB) | PK, FK(tenant), CHECK actor_type IN(...), indexes on (tenant_id, created_at) y (resource_type, resource_id) |
 
 ### Schema por tenant (`db/tenant/V1__tenant_schema.sql`)
@@ -63,6 +65,8 @@ FOR EACH ROW EXECUTE FUNCTION fn_document_owner_permission();
 ```
 
 V1 definía `fn_document_owner_permission` referenciando `document_permission` sin calificar: la función depende del `search_path` de la conexión al ejecutarse. V2 la reemplaza y resuelve el schema desde la propia tabla del trigger (`TG_RELID` + `pg_namespace`), con `EXECUTE format(...) USING ...` — funciona con cualquier `search_path` (detectado por el test de integración).
+
+En `tenant_member` (schema público), `trg_tenant_member_usage` (`BEFORE INSERT OR UPDATE OF is_active OR DELETE`) califica explícitamente `public.*` porque la sesión del tenant tiene `search_path` al schema del tenant: en alta/activación hace `UPDATE public.tenant_usage ... FROM public.tenant JOIN public.plan` condicionado a `user_count < max_users` y lanza `plan_user_limit_exceeded` si no actualiza; en desactivación/delete decrementa (el delete no actualiza si el tenant ya fue borrado en cascada).
 
 Las consultas JPA se enrutan al schema del tenant en runtime con `search_path` sobre pool único (ADR-0009): Hibernate usa `hibernate.multiTenancy=SCHEMA` + `SET search_path` por conexión (configurado programáticamente en `MultiTenantJpaConfig`, no en `application.yaml`), con `TenantContext` (ThreadLocal) y `TenantContextFilter`. No hubo cambios de schema en esta fase.
 

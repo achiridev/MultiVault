@@ -43,6 +43,7 @@ public class RedisCacheConfig {
         Map<String, RedisCacheConfiguration> cacheConfigurations = new HashMap<>();
         cacheConfigurations.put("apiKeys", cacheConfiguration.entryTtl(Duration.ofMinutes(5)));
         cacheConfigurations.put("jwks", cacheConfiguration.entryTtl(Duration.ofMinutes(10)));
+        cacheConfigurations.put("tenantPlanLimits", cacheConfiguration.entryTtl(Duration.ofMinutes(5)));
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(cacheConfiguration)

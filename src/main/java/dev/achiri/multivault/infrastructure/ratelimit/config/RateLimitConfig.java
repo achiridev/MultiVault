@@ -11,6 +11,7 @@ import dev.achiri.multivault.infrastructure.ratelimit.web.IpRateLimitKeyResolver
 import dev.achiri.multivault.infrastructure.ratelimit.web.RateLimitRuleMatcher;
 import dev.achiri.multivault.infrastructure.ratelimit.web.TenantRateLimitFilter;
 import dev.achiri.multivault.infrastructure.ratelimit.web.TenantRateLimitKeyResolver;
+import dev.achiri.multivault.plan.service.TenantPlanLimitService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -52,8 +53,11 @@ public class RateLimitConfig {
 
     @Bean
     TenantRateLimitFilter tenantRateLimitFilter(RateLimitRuleMatcher ruleMatcher, RateLimiter rateLimiter,
-                                                TenantRateLimitKeyResolver keyResolver, RateLimitMetricsListener metrics,
+                                                TenantRateLimitKeyResolver keyResolver,
+                                                TenantPlanLimitService planLimitService,
+                                                RateLimitMetricsListener metrics,
                                                 JsonErrorWriter jsonErrorWriter, RateLimitProperties properties) {
-        return new TenantRateLimitFilter(ruleMatcher, rateLimiter, keyResolver, metrics, jsonErrorWriter, properties);
+        return new TenantRateLimitFilter(ruleMatcher, rateLimiter, keyResolver, planLimitService,
+                metrics, jsonErrorWriter, properties);
     }
 }

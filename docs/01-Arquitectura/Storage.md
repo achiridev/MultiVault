@@ -65,9 +65,9 @@ Si falla la subida a B2 (paso 5), la transacción completa hace rollback.
 `Plan.max_storage_bytes` limita el almacenamiento total del tenant (seed: FREE 1GB / PRO 100GB / BUSINESS 500GB / ENTERPRISE 1TB). `DocumentService` (`create` y `addVersion`) consulta `StorageQuotaService`:
 
 1. `assertCapacity(tenantId, sizeBytes)` valida que `tenant_usage.storage_bytes_used + sizeBytes <= plan.max_storage_bytes` **antes** de subir a B2. Si excede → `AlmacenamientoPlanExcedidoException` → HTTP 409 y no se crea ni sube nada.
-2. Dentro de la misma transacción que persiste la `document_version`, se ejecuta el `UPDATE` atómico `tenant_usage.storage_bytes_used = storage_bytes_used + ?`. Al ir en la misma TX, si falla la subida/guardado el rollback deja el contador sin desincronizar.
+2. Dentro de la misma transacción que persiste la `document_version`, se ejecuta el `UPDATE` condicional `tenant_usage.storage_bytes_used = storage_bytes_used + ?` con `WHERE storage_bytes_used + ? <= plan.max_storage_bytes` (joins a `tenant` y `plan`). Si actualiza 0 filas → `AlmacenamientoPlanExcedidoException` → HTTP 409 y rollback; `DocumentService` borra el objeto ya subido. La fila de `tenant_usage` queda bloqueada por el `UPDATE`, así que dos subidas concurrentes no pueden superar la cuota (ADR-0020). Al ir en la misma TX, si falla la subida/guardado el rollback deja el contador sin desincronizar.
 
-El plan del tenant se resuelve vía `Tenant.current_plan_id` → `plan.code`. Ver ADR-0013.
+El plan del tenant se resuelve vía `Tenant.current_plan_id` → `plan.max_storage_bytes`. Ver ADR-0013 y ADR-0020.
 
 ### Naming del storage key
 

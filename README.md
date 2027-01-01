@@ -86,7 +86,7 @@ MultiVault has no end-user accounts of its own: the tenant's root of trust is a 
 - **S3-compatible storage** — Backblaze B2 integration with streaming uploads and constant memory usage
 - **Tenant lifecycle management** — cancel, suspend, and reinstate with cascading effects on subscriptions, keys, and members
 - **Redis caching** — API key hashes (5 min TTL) and JWKS keys (10 min TTL) with Jackson 3 serialization
-- **Plans catalog** — public `GET /api/v1/plans` exposes active plans. FREE, PRO, BUSINESS, ENTERPRISE tiers; storage quota is enforced at upload time (HTTP 409 when `max_storage_bytes` is exceeded, ADR-0013)
+- **Plans catalog** — public `GET /api/v1/plans` exposes active plans. FREE, PRO, BUSINESS, ENTERPRISE tiers; `max_storage_bytes`, `max_users` and `max_requests_per_minute` are enforced per tenant (`409` on storage/user quota, `429` on rate limit; ADR-0013, ADR-0020)
 - **Soft deletes** — documents and folders use logical deletion with `deleted_at` timestamps
 - **Trusted client IP resolution** — `X-Forwarded-For` is honored only from configured trusted proxy CIDRs, shared by audit logging and rate limiting
 
@@ -333,7 +333,7 @@ Document upload responses:
 | `201` | Created (document/version) |
 | `400` | Empty/missing file, invalid body, invalid actor, or missing `ownerSubject` with SERVICE key |
 | `404` | Document not found or soft-deleted (versions endpoint) |
-| `409` | Tenant not `ACTIVE`, or plan storage quota exceeded (`tenant_usage.storage_bytes_used` vs `plan.max_storage_bytes`) |
+| `409` | Tenant not `ACTIVE`, plan storage quota exceeded (`max_storage_bytes`), or plan active-user limit reached (`max_users`) |
 | `413` | File exceeds `UPLOAD_MAX_SIZE_BYTES` (per-file limit) |
 | `415` | MIME type not in `UPLOAD_ALLOWED_MIME_TYPES` allowlist |
 
@@ -382,6 +382,7 @@ All `/api/**` traffic is subject to rate limiting. Rules are configured under `m
 | `onboarding-global` | `POST /api/v1/tenants` | Global | 200 / hour |
 | `api-keys-manage` | `POST /api/v1/api-keys`, `DELETE /api/v1/api-keys/*` | API key + tenant | 20 / hour |
 | `api-default` | `/api/**` | IP | 300 / minute |
+| `plan-requests` | authenticated tenant requests | Tenant | `plan.max_requests_per_minute` per minute (ADR-0020) |
 
 The global rule is an application-wide circuit breaker: rotating IPs cannot create more than 200 tenants per hour. Key material is HMAC-SHA256-hashed with `RATE_LIMIT_KEY_SALT` before hitting Redis; buckets expire automatically.
 

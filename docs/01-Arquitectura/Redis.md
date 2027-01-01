@@ -40,6 +40,7 @@ Los `spring.cache.redis.*` de Boot no aplican: al definir un `RedisCacheManager`
 |---|---|---|---|---|
 | `apiKeys` | hash SHA-256 de la raw key | `ApiKeyIdentity` | 5 min | `ApiKeyAuthenticator.findValidByHash` |
 | `jwks` | `jwks_uri` del provider | `List<JwkEntry>` | 10 min | `JwksProvider.fetch` (con `evict` manual al fallar la firma) |
+| `tenantPlanLimits` | `tenantId` | `Integer` (`max_requests_per_minute`) | 5 min | `TenantPlanLimitService.findRequestsPerMinute` (ADR-0020) |
 
 Los valores cacheables son records serializables con Jackson 3; se evita `Instant`/`Optional` en favor de tipos planos (ej. `long expiresAtEpochSecond` en `ApiKeyIdentity`).
 
@@ -70,6 +71,10 @@ por `StringRedisTemplate` o por un `ProxyManager` dedicado; ninguno usa Spring C
   integración real contra el contenedor. Solo soporta configuración **standalone**.
 - **Degradación:** `fail-mode: CLOSED` ante un `DataAccessException` delega en
   `LocalRateLimiter`, un bucket en memoria por instancia.
+- **Límite por plan (ADR-0020):** `TenantRateLimitFilter` añade una regla dinámica
+  `plan-requests` de scope `TENANT` con `max_requests_per_minute` de `plan` (resuelto con
+  caché `tenantPlanLimits`); `max = 0` rechaza con 429 sin consumir buckets. La clave
+  Bucket4j usa el `tenantId` del principal autenticado (JWT o API key).
 
 ### Idempotencia
 
@@ -105,6 +110,7 @@ por `StringRedisTemplate` o por un `ProxyManager` dedicado; ninguno usa Spring C
 - [x] Rate limiting distribuido por IP con corte global (ADR-0016)
 - [x] Almacén de idempotencia para el onboarding (ADR-0016)
 - [x] Cola de aprovisionamiento asíncrono con Redis Streams (ADR-0016)
+- [x] Cachear `plan.max_requests_per_minute` por tenant para el rate limit dinámico (ADR-0020)
 - [ ] Soportar Redis Cluster en el bucket limitador (hoy solo standalone)
 
 ## Preguntas abiertas
